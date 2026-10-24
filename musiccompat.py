@@ -28,13 +28,15 @@ def configure_stdio():
             stream.reconfigure(encoding='utf-8', errors='backslashreplace')
 
 
-def _qq_parser(parser, client):
+def _third_party_parser(parser, client):
     @wraps(parser)
     def compatible(search_result, request_overrides=None):
         overrides = dict(request_overrides or {})
-        # These endpoints already supply timeout=10/20 before **request_overrides.
-        # mikus uses AudioLinkTester instead, so retain its caller-supplied timeout.
-        if parser.__name__ != '_parsewithmikusapi':
+        # The pinned QQ and NetEase endpoints supply timeout=10/20 before
+        # **request_overrides. Other parsers rely on the caller's timeout.
+        caller_timeout = ({'_parsewithmikusapi'} if client.source == 'QQMusicClient' else
+                          {'_parsewithguyueiapi', '_parsewithmanshuoapi', '_parsewithnanorockyapi'})
+        if parser.__name__ not in caller_timeout:
             overrides.pop('timeout', None)
         try:
             return parser(search_result=search_result, request_overrides=overrides)
@@ -58,9 +60,9 @@ def adapt_client(client):
     module = importlib.import_module(type(client).__module__)
     if hasattr(module, 'Progress'):
         module.Progress = WebProgress
-    if client.source == 'QQMusicClient' and not getattr(client, '_web_adapted', False):
+    if client.source in {'QQMusicClient', 'NeteaseMusicClient'} and not getattr(client, '_web_adapted', False):
         for name in dir(client):
             if name.startswith('_parsewith') and name.endswith('api'):
-                setattr(client, name, _qq_parser(getattr(client, name), client))
+                setattr(client, name, _third_party_parser(getattr(client, name), client))
         client._web_adapted = True
     return client
